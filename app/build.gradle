@@ -1,0 +1,48 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.alameeere.movies'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.alameeere.movies'
+        // أندرويد 6 فما فوق
+        minSdk 23
+        targetSdk 35
+        multiDexEnabled true
+        // رقم الإصدار يزيد مع كل بناء على GitHub ليعمل التحديث من داخل التطبيق
+        def run = System.getenv('GITHUB_RUN_NUMBER') ?: '0'
+        versionCode 2000 + run.toInteger()
+        versionName "1.0.${run}"
+    }
+    // مفتاح توقيع ثابت (يُستعاد من أسرار GitHub) حتى تُثبَّت كل نسخة فوق السابقة
+    signingConfigs {
+        fixed {
+            storeFile file(System.getenv('MOVIES_KEYSTORE_FILE') ?: 'movies.keystore')
+            storeType 'pkcs12'
+            storePassword System.getenv('MOVIES_KEYSTORE_PASS') ?: 'android'
+            keyAlias 'movies'
+            keyPassword System.getenv('MOVIES_KEYSTORE_PASS') ?: 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fixed }
+        release { signingConfig signingConfigs.fixed; minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+    lint { checkOnly 'NewApi'; abortOnError true }
+}
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.2'
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
+    implementation 'androidx.media3:media3-ui:1.5.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.5.1'
+    implementation 'androidx.media3:media3-database:1.5.1'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jsoup:jsoup:1.18.1'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
+}
