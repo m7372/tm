@@ -51,6 +51,7 @@ public class PlayerActivity extends Activity {
     private static final long STEP=10_000;
     private ExoPlayer player;private PlayerView view;
     private TextView titleV,status,serverBtn,qualityBtn,fitBtn,nextBtn,seekHint,errorText;private LinearLayout topBar,errorBox;private ProgressBar spinner;
+    private android.widget.ImageView watermark;
     private Source source;private String url,title;private List<Models.Episode> eps=new ArrayList<>();private int idx=-1;
     private List<Models.Server> servers=new ArrayList<>();private int current=-1;private final HashSet<Integer> failed=new HashSet<>();
     private WebSniffer sniffer;private int gen=0;private int fit=0;private boolean started;
@@ -93,6 +94,10 @@ public class PlayerActivity extends Activity {
         nextBtn=barBtn("التالية ⏭");nextBtn.setOnClickListener(v->next());
         root.addView(topBar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
 
+        watermark=new android.widget.ImageView(this);watermark.setImageResource(R.drawable.logo);
+        watermark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);watermark.setAlpha(0.35f);
+        FrameLayout.LayoutParams wl=new FrameLayout.LayoutParams(dp(110),dp(110),Gravity.BOTTOM|Gravity.RIGHT);
+        wl.setMargins(0,0,dp(18),dp(18));root.addView(watermark,wl);
         spinner=new ProgressBar(this);spinner.setIndeterminateTintList(ColorStateList.valueOf(Ui.GOLD));
         root.addView(spinner,new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER));
         status=Ui.text(this,"",14,Color.WHITE,false);status.setGravity(Gravity.CENTER);
@@ -150,6 +155,7 @@ public class PlayerActivity extends Activity {
     private boolean hasNext(){return idx>=0&&idx+1<eps.size();}
 
     private void startEpisode(){
+        watermark.animate().cancel();watermark.setAlpha(0.35f);
         titleV.setText(title);nextBtn.setVisibility(hasNext()?View.VISIBLE:View.GONE);
         servers.clear();failed.clear();current=-1;started=false;
         loadServers(false);
@@ -227,6 +233,8 @@ public class PlayerActivity extends Activity {
         player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(cache)).setLoadControl(lc)
             .setSeekBackIncrementMs(STEP).setSeekForwardIncrementMs(STEP).build();
         view.setPlayer(player);
+        // الأولوية دائمًا للجودة الأقل، إلا إذا اختار المستخدم غيرها يدويًا
+        applyQualityMode();
         MediaItem.Builder mi=new MediaItem.Builder().setUri(Uri.parse(st.url));
         if(st.isHls())mi.setMimeType(MimeTypes.APPLICATION_M3U8);
         player.setMediaItem(mi.build());
@@ -244,6 +252,9 @@ public class PlayerActivity extends Activity {
                 if(s==Player.STATE_ENDED){Store.clearPosition(url);if(hasNext())next();}
             }
             @Override public void onTracksChanged(@NonNull Tracks t){updateQualityLabel();}
+            @Override public void onIsPlayingChanged(boolean playing){
+                if(playing&&p==player)watermark.animate().alpha(0f).setStartDelay(800).setDuration(900).start();
+            }
             @Override public void onPlayerError(@NonNull PlaybackException e){
                 if(g!=gen||p!=player)return;
                 if(started)Toast.makeText(PlayerActivity.this,"انقطع البث، أجرّب سيرفر آخر…",Toast.LENGTH_SHORT).show();
@@ -258,7 +269,7 @@ public class PlayerActivity extends Activity {
         int count=videoTracks().size();
         String q=f!=null&&f.height>0?f.height+"p":"الجودة";
         boolean auto=true;for(TrackGroup k:player.getTrackSelectionParameters().overrides.keySet())if(k.type==C.TRACK_TYPE_VIDEO)auto=false;
-        qualityBtn.setText((count>1&&auto?"تلقائي · ":"")+q);
+        qualityBtn.setText((count>1&&auto?(qMode()==0?"الأقل · ":"تلقائي · "):"")+q);
     }
 
     private List<int[]> videoTracks(){
@@ -271,17 +282,24 @@ public class PlayerActivity extends Activity {
     }
     private static void Collections_sort(List<int[]> l){java.util.Collections.sort(l,(a,b)->Integer.compare(b[2],a[2]));}
 
+    /** 0 = أقل جودة (الافتراضي)، 1 = تلقائي */
+    private int qMode(){return Store.prefs().getInt("qmode",0);}
+    private void applyQualityMode(){
+        if(player==null)return;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO).setForceLowestBitrate(qMode()==0).build());
+    }
     private void chooseQuality(){
         if(player==null){Toast.makeText(this,"انتظر حتى يبدأ التشغيل",Toast.LENGTH_SHORT).show();return;}
         List<int[]> l=videoTracks();
         if(l.size()<=1){Format f=player.getVideoFormat();Toast.makeText(this,"هذا السيرفر يوفر جودة واحدة"+(f!=null&&f.height>0?" ("+f.height+"p)":"")+". جرّب سيرفر آخر لجودات أكثر.",Toast.LENGTH_LONG).show();return;}
-        String[] names=new String[l.size()+1];names[0]="تلقائي (حسب سرعة الإنترنت)";
-        for(int i=0;i<l.size();i++){int hh=l.get(i)[2];names[i+1]=hh+"p"+(hh>=1080?" FHD":hh>=720?" HD":" SD");}
+        String[] names=new String[l.size()+2];names[0]="أقل جودة (الافتراضي)";names[1]="تلقائي (حسب سرعة الإنترنت)";
+        for(int i=0;i<l.size();i++){int hh=l.get(i)[2];names[i+2]=hh+"p"+(hh>=1080?" FHD":hh>=720?" HD":" SD");}
         new AlertDialog.Builder(this).setTitle("الجودة").setItems(names,(d,w)->{
             if(player==null)return;
-            if(w==0)player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build());
-            else{int[] x=l.get(w-1);TrackGroup tg=player.getCurrentTracks().getGroups().get(x[0]).getMediaTrackGroup();
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(new TrackSelectionOverride(tg,x[1])).build());}
+            if(w<2){Store.prefs().edit().putInt("qmode",w).apply();applyQualityMode();}
+            else{int[] x=l.get(w-2);TrackGroup tg=player.getCurrentTracks().getGroups().get(x[0]).getMediaTrackGroup();
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setForceLowestBitrate(false).setOverrideForType(new TrackSelectionOverride(tg,x[1])).build());}
             App.ui.postDelayed(this::updateQualityLabel,600);
         }).show();
     }
