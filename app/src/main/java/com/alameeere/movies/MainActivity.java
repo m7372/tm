@@ -174,10 +174,12 @@ public class MainActivity extends Activity {
             public void ok(List<Models.Item> data,boolean fromCache){
                 if(g!=gen)return;spinner.setVisibility(View.GONE);loading=false;
                 while(pages.size()<page)pages.add(new ArrayList<>());
-                int before=shownCount();
+                int before=rawCount();
                 pages.set(page-1,data);
                 rebuild();
-                if(data.isEmpty()||(page>1&&shownCount()==before))end=true;
+                if(data.isEmpty()||(page>1&&rawCount()==before))end=true;
+                // البحث جمع الحلقات في بطاقات قليلة: نجلب الصفحة التالية تلقائيًا لنملأ الشاشة
+                if(!query.isEmpty()&&!end&&shown.size()<12&&page<5)App.ui.post(MainActivity.this::loadMore);
                 if(shown.isEmpty())showStatus(query.isEmpty()?"لا يوجد محتوى في هذا القسم الآن.":"لا توجد نتائج لـ «"+query+"» في "+source.name()+".\nجرّب جزءًا آخر من الاسم أو المصدر الآخر.");
             }
             public void fail(Exception e){
@@ -191,9 +193,34 @@ public class MainActivity extends Activity {
         if(!query.isEmpty())Repo.search(source,query,page,cb);else Repo.list(source,cu,page,cb);
     }
     private int shownCount(){return shown.size();}
+    private int rawCount(){HashSet<String> u=new HashSet<>();for(List<Models.Item> p:pages)for(Models.Item i:p)u.add(i.url);return u.size();}
+
+    private static final java.util.regex.Pattern EP=java.util.regex.Pattern.compile("\\s*[-|–]?\\s*(ال)?حلق[ةه]\\s*(\\d+)?.*$");
+    /** اسم المسلسل بدون رقم الحلقة: «مسلسل حلم اشرف 2 الحلقة 46…» ← «مسلسل حلم اشرف 2» */
+    static String seriesName(String t){java.util.regex.Matcher m=EP.matcher(t);return m.find()&&m.start()>0?t.substring(0,m.start()).trim():null;}
+    static int epNumber(String t){java.util.regex.Matcher m=java.util.regex.Pattern.compile("حلق[ةه]\\s*(\\d+)").matcher(t);return m.find()?Integer.parseInt(m.group(1)):Integer.MAX_VALUE;}
 
     private void rebuild(){
         shown.clear();HashSet<String> seen=new HashSet<>();
+        if(!query.isEmpty()){
+            // في البحث: بطاقة واحدة لكل مسلسل بدل كل حلقاته
+            java.util.LinkedHashMap<String,Models.Item> groups=new java.util.LinkedHashMap<>();java.util.HashMap<String,Integer> counts=new java.util.HashMap<>(),best=new java.util.HashMap<>();
+            for(List<Models.Item> p:pages)for(Models.Item i:p){
+                if(!seen.add(i.url))continue;
+                String sn=seriesName(i.title);
+                if(sn==null){groups.put("u|"+i.url,i);continue;}
+                String k="s|"+norm(sn);counts.put(k,counts.getOrDefault(k,0)+1);int n=epNumber(i.title);
+                if(!groups.containsKey(k)||n<best.get(k)){
+                    Models.Item c=new Models.Item(i.source,sn,i.url,i.image,"",i.badge);
+                    if(groups.containsKey(k))groups.put(k,c);else groups.put(k,c);best.put(k,n);
+                }
+            }
+            for(java.util.Map.Entry<String,Models.Item> e:groups.entrySet()){
+                Models.Item it=e.getValue();Integer c=counts.get(e.getKey());
+                if(c!=null&&c>1)it.meta=c+" حلقة";shown.add(it);
+            }
+            adapter.notifyDataSetChanged();showStatus(null);return;
+        }
         for(List<Models.Item> p:pages)for(Models.Item i:p)if(seen.add(i.url))shown.add(i);
         adapter.notifyDataSetChanged();showStatus(null);
     }

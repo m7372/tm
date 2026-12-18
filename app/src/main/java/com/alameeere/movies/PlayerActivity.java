@@ -94,9 +94,9 @@ public class PlayerActivity extends Activity {
         nextBtn=barBtn("التالية ⏭");nextBtn.setOnClickListener(v->next());
         root.addView(topBar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
 
-        watermark=new android.widget.ImageView(this);watermark.setImageResource(R.drawable.logo);
+        watermark=new android.widget.ImageView(this);watermark.setImageResource(R.drawable.watermark);
         watermark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);watermark.setAlpha(0.35f);
-        FrameLayout.LayoutParams wl=new FrameLayout.LayoutParams(dp(110),dp(110),Gravity.BOTTOM|Gravity.RIGHT);
+        FrameLayout.LayoutParams wl=new FrameLayout.LayoutParams(dp(120),dp(104),Gravity.BOTTOM|Gravity.RIGHT);
         wl.setMargins(0,0,dp(18),dp(18));root.addView(watermark,wl);
         spinner=new ProgressBar(this);spinner.setIndeterminateTintList(ColorStateList.valueOf(Ui.GOLD));
         root.addView(spinner,new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER));
