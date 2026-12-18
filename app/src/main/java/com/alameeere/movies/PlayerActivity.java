@@ -111,7 +111,10 @@ public class PlayerActivity extends Activity {
         root.addView(errorBox,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         setContentView(root);
 
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)v->topBar.setVisibility(v==View.VISIBLE?View.VISIBLE:View.GONE));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)v->{
+            if(v==View.VISIBLE)topBar.setVisibility(View.VISIBLE);
+            else if(!topBar.hasFocus())topBar.setVisibility(View.GONE);
+        });
 
         // نقرتان يمين/يسار الشاشة: تقديم/تأخير 10 ثوانٍ
         GestureDetector gd=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
@@ -128,7 +131,13 @@ public class PlayerActivity extends Activity {
 
     private TextView barBtn(String s){
         TextView t=Ui.button(this,s);t.setTextSize(13);t.setPadding(dp(12),dp(7),dp(12),dp(7));
-        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-2,-2);l.setMarginStart(dp(6));topBar.addView(t,l);return t;
+        LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-2,-2);l.setMarginStart(dp(6));topBar.addView(t,l);
+        // بالريموت: طالما الزر عليه التركيز يبقى الشريط ظاهرًا ولا يختفي
+        t.setOnFocusChangeListener((v,has)->{
+            if(has){topBar.setVisibility(View.VISIBLE);view.setControllerShowTimeoutMs(-1);view.showController();}
+            else App.ui.post(()->{if(!topBar.hasFocus()){view.setControllerShowTimeoutMs(3500);view.showController();}});
+        });
+        return t;
     }
 
     @SuppressWarnings("deprecation")
@@ -301,7 +310,54 @@ public class PlayerActivity extends Activity {
         releasePlayer(true);startEpisode();
     }
 
+    private boolean inBar(View f){while(f!=null){if(f==topBar)return true;f=f.getParent() instanceof View?(View)f.getParent():null;}return false;}
+    private boolean inPlayer(View f){while(f!=null){if(f==view)return true;f=f.getParent() instanceof View?(View)f.getParent():null;}return false;}
+    private void focusBar(){
+        topBar.setVisibility(View.VISIBLE);view.showController();
+        View target=qualityBtn.getVisibility()==View.VISIBLE?qualityBtn:serverBtn;target.requestFocus();
+    }
+    private void focusControls(){
+        view.showController();
+        View pp=view.findViewById(androidx.media3.ui.R.id.exo_play_pause);
+        if(pp!=null&&pp.getVisibility()==View.VISIBLE)pp.requestFocus();else view.requestFocus();
+    }
+
+    /** قائمة الإعدادات: زر القائمة في الريموت أو الضغط المطول على OK */
+    private void showOptions(){
+        List<String> names=new ArrayList<>();List<Runnable> acts=new ArrayList<>();
+        names.add("الجودة: "+qualityBtn.getText());acts.add(this::chooseQuality);
+        names.add("التمديد: "+FIT_NAMES[fit]);acts.add(this::cycleFitDialog);
+        names.add(serverBtn.getText().toString());acts.add(this::chooseServer);
+        if(hasNext()){names.add("الحلقة التالية");acts.add(this::next);}
+        new AlertDialog.Builder(this).setTitle("الإعدادات").setItems(names.toArray(new String[0]),(d,w)->acts.get(w).run()).show();
+    }
+    private void cycleFitDialog(){
+        new AlertDialog.Builder(this).setTitle("حجم الصورة").setSingleChoiceItems(FIT_NAMES,fit,(d,w)->{
+            fit=w;view.setResizeMode(FITS[fit]);fitBtn.setText("⛶ "+FIT_NAMES[fit]);Store.prefs().edit().putInt("fit",fit).apply();d.dismiss();
+        }).show();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e){
+        int k=e.getKeyCode();
+        if(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_SETTINGS||k==KeyEvent.KEYCODE_INFO||k==KeyEvent.KEYCODE_PROG_RED){
+            if(e.getAction()==KeyEvent.ACTION_UP)showOptions();return true;
+        }
+        if((k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER)&&e.getAction()==KeyEvent.ACTION_DOWN&&e.isLongPress()&&!inBar(getCurrentFocus())){showOptions();return true;}
+        if(e.getAction()==KeyEvent.ACTION_DOWN){
+            View f=getCurrentFocus();
+            // داخل الشريط العلوي: سهم لتحت يرجع لأزرار التشغيل
+            if(inBar(f)){
+                if(k==KeyEvent.KEYCODE_DPAD_DOWN){focusControls();return true;}
+                if(k==KeyEvent.KEYCODE_BACK){focusControls();return true;}
+                return super.dispatchKeyEvent(e);
+            }
+            // سهم لفوق يوصلك لأزرار الجودة والتمديد والسيرفر
+            if(k==KeyEvent.KEYCODE_DPAD_UP){
+                if(!view.isControllerFullyVisible()){focusBar();return true;}
+                View n=f!=null?f.focusSearch(View.FOCUS_UP):null;
+                if(n==null||!inPlayer(n)){focusBar();return true;}
+            }
+        }
         if(e.getAction()==KeyEvent.ACTION_DOWN&&player!=null&&!view.isControllerFullyVisible()){
             switch(e.getKeyCode()){
                 case KeyEvent.KEYCODE_DPAD_RIGHT:case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:seek(STEP);return true;
