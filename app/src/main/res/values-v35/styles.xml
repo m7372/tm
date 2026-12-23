@@ -7,4 +7,10 @@
         <item name="android:colorPrimaryDark">#0A0C11</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
+    <!-- المشغل وحده يرسم حتى حواف الشاشة ومنطقة الكاميرا؛ عناصر التحكم تُحمى بالحشوات الآمنة -->
+    <style name="Theme.Player" parent="Theme">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">false</item>
+    </style>
 </resources>

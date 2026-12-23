@@ -8,13 +8,17 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.view.DisplayCutout;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -55,6 +59,7 @@ public class PlayerActivity extends Activity {
     private Source source;private String url,title;private List<Models.Episode> eps=new ArrayList<>();private int idx=-1;
     private List<Models.Server> servers=new ArrayList<>();private int current=-1;private final HashSet<Integer> failed=new HashSet<>();
     private WebSniffer sniffer;private int gen=0;private int fit=0;private boolean started;
+    private int safeLeft,safeTop,safeRight,safeBottom;
     private static final int[] FITS={AspectRatioFrameLayout.RESIZE_MODE_FIT,AspectRatioFrameLayout.RESIZE_MODE_FILL,AspectRatioFrameLayout.RESIZE_MODE_ZOOM};
     private static final String[] FIT_NAMES={"ملاءمة","تمديد","تكبير"};
 
@@ -67,8 +72,9 @@ public class PlayerActivity extends Activity {
         source=Repo.byId(getIntent().getStringExtra("source"));
         url=getIntent().getStringExtra("url");title=getIntent().getStringExtra("title");idx=getIntent().getIntExtra("idx",-1);
         String e=getIntent().getStringExtra("eps");if(e!=null)eps=Store.epsStr(e);
-        fit=Store.prefs().getInt("fit",0);
+        fit=Store.prefs().getInt("fit",0);if(fit<0||fit>=FITS.length)fit=0;
         sniffer=new WebSniffer(this);
+        updateCutoutMode();
         build();immersive();
         startEpisode();
     }
@@ -98,6 +104,23 @@ public class PlayerActivity extends Activity {
         watermark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);watermark.setAlpha(0.35f);
         FrameLayout.LayoutParams wl=new FrameLayout.LayoutParams(dp(120),dp(104),Gravity.BOTTOM|Gravity.RIGHT);
         wl.setMargins(0,0,dp(18),dp(18));root.addView(watermark,wl);
+        // الفيديو نفسه يمتد لحواف الشاشة، لكن أزرار التحكم والشعار تبقى بعيدًا عن الكاميرا وأشرطة النظام
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            int left=insets.getSystemWindowInsetLeft(),top=insets.getSystemWindowInsetTop();
+            int right=insets.getSystemWindowInsetRight(),bottom=insets.getSystemWindowInsetBottom();
+            if(Build.VERSION.SDK_INT>=28){
+                DisplayCutout cutout=insets.getDisplayCutout();
+                if(cutout!=null){
+                    left=Math.max(left,cutout.getSafeInsetLeft());top=Math.max(top,cutout.getSafeInsetTop());
+                    right=Math.max(right,cutout.getSafeInsetRight());bottom=Math.max(bottom,cutout.getSafeInsetBottom());
+                }
+            }
+            safeLeft=left;safeTop=top;safeRight=right;safeBottom=bottom;
+            topBar.setPadding(dp(14)+left,dp(10)+top,dp(14)+right,dp(10));
+            wl.setMargins(0,0,dp(18)+right,dp(18)+bottom);watermark.setLayoutParams(wl);
+            applyPlayerInsets();
+            return insets;
+        });
         spinner=new ProgressBar(this);spinner.setIndeterminateTintList(ColorStateList.valueOf(Ui.GOLD));
         root.addView(spinner,new FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER));
         status=Ui.text(this,"",14,Color.WHITE,false);status.setGravity(Gravity.CENTER);
@@ -145,8 +168,45 @@ public class PlayerActivity extends Activity {
         return t;
     }
 
+    /** في وضع التمديد فقط، اسمح للفيديو أن يتجاوز منطقة ثقب/نتوء الكاميرا ويملأ الشاشة كاملة */
+    private void updateCutoutMode(){
+        if(Build.VERSION.SDK_INT<28)return;
+        WindowManager.LayoutParams attrs=getWindow().getAttributes();
+        attrs.layoutInDisplayCutoutMode=fit==1
+            ?(Build.VERSION.SDK_INT>=30
+                ?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                :WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+            :WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER;
+        getWindow().setAttributes(attrs);
+    }
+
+    private void applyPlayerInsets(){
+        if(view==null)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
+        // أندرويد 15 يفرض الرسم داخل منطقة الكاميرا، لذا نحصر التجاوز بوضع التمديد عبر الهوامش
+        if(fit==1)lp.setMargins(0,0,0,0);
+        else lp.setMargins(safeLeft,safeTop,safeRight,safeBottom);
+        view.setLayoutParams(lp);
+    }
+
+    private void applyFit(){
+        view.setResizeMode(FITS[fit]);
+        fitBtn.setText("⛶ "+FIT_NAMES[fit]);
+        updateCutoutMode();applyPlayerInsets();
+        Store.prefs().edit().putInt("fit",fit).apply();
+    }
+
     @SuppressWarnings("deprecation")
     private void immersive(){
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller=getWindow().getInsetsController();
+            if(controller!=null){
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+            return;
+        }
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
             |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
@@ -311,7 +371,7 @@ public class PlayerActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("اختر السيرفر").setItems(n,(d,w)->{failed.remove(w);Repo.forgetStream(servers.get(w).url);tryServer(w);}).show();
     }
 
-    private void cycleFit(){fit=(fit+1)%FITS.length;view.setResizeMode(FITS[fit]);fitBtn.setText("⛶ "+FIT_NAMES[fit]);Store.prefs().edit().putInt("fit",fit).apply();}
+    private void cycleFit(){fit=(fit+1)%FITS.length;applyFit();}
 
     private void seek(long d){
         if(player==null)return;long dur=player.getDuration();long p=Math.max(0,player.getCurrentPosition()+d);if(dur>0)p=Math.min(p,dur-1000);
@@ -351,7 +411,7 @@ public class PlayerActivity extends Activity {
     }
     private void cycleFitDialog(){
         new AlertDialog.Builder(this).setTitle("حجم الصورة").setSingleChoiceItems(FIT_NAMES,fit,(d,w)->{
-            fit=w;view.setResizeMode(FITS[fit]);fitBtn.setText("⛶ "+FIT_NAMES[fit]);Store.prefs().edit().putInt("fit",fit).apply();d.dismiss();
+            fit=w;applyFit();d.dismiss();
         }).show();
     }
 
