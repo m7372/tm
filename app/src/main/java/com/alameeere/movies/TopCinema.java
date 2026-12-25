@@ -9,7 +9,8 @@ import org.jsoup.nodes.Element;
 
 /** توب سينما: نفس محددات topcinma.js في مستودع y */
 public final class TopCinema implements Source {
-    private volatile String base="https://ww.topcinema.cam";
+    private static final String DEF="https://ww.topcinema.cam";
+    private volatile String base;
     private static final String[] BLOCKED={"llvpn","ads","pop","blank","d0o0d","updown"};
     public String id(){return "topcinma";}
     public String name(){return "Topcinma";}
@@ -17,12 +18,21 @@ public final class TopCinema implements Source {
         new String[]{"أحدث الإضافات","/recent/"},new String[]{"أفلام","/movies/"},new String[]{"مسلسلات","/series/"},
         new String[]{"نتفليكس","/netflix-movies/"},new String[]{"أنمي","/category/anime-series/"},new String[]{"الأعلى تقييمًا","/top-rating-imdb/"});}
 
+    private String base(){if(base==null)base=Net.savedBase(id(),DEF);return base;}
+    private void setBase(String finalUrl){String o=Net.origin(finalUrl);if(!o.equals(base)){base=o;Net.saveBase(id(),o);}}
+    /** إن مات الدومين المحفوظ نرجع للأصلي ونتبع تحويلاته */
+    private Net.Page get(String url) throws Exception {
+        String b=base();
+        try{return Net.get(url,b+"/");}
+        catch(Exception e){if(b.equals(DEF)||!url.startsWith(b))throw e;base=DEF;return Net.get(DEF+url.substring(b.length()),DEF+"/");}
+    }
     private Document fetch(String url) throws Exception {
-        Net.Page p=Net.get(url,base+"/");
-        if(url.startsWith(base)||url.startsWith("/"))base=Net.origin(p.url);
+        boolean own=url.startsWith(base());
+        Net.Page p=get(url);
+        if(own)setBase(p.url);
         return Jsoup.parse(p.html,p.url);
     }
-    private String abs(String path){return path.startsWith("http")?path:base+path;}
+    private String abs(String path){return path.startsWith("http")?path:base()+path;}
     private static String img(Element i){if(i==null)return "";for(String a:new String[]{"data-src","data-lazy-src","src"}){String v=i.absUrl(a);if(!v.isEmpty()&&!v.endsWith("cover.jpg"))return v;}return "";}
 
     private List<Models.Item> parseList(Document d){
@@ -42,8 +52,8 @@ public final class TopCinema implements Source {
         return parseList(fetch(u));
     }
     public List<Models.Item> search(String q,int page) throws Exception {
-        String u=base+"/search/?query="+Net.enc(q)+(page>1?"&offset="+(page-1):"");
-        if(page>1)u=base+"/search/page/"+page+"/?query="+Net.enc(q);
+        String u=base()+"/search/?query="+Net.enc(q);
+        if(page>1)u=base()+"/search/page/"+page+"/?query="+Net.enc(q);
         return parseList(fetch(u));
     }
 
@@ -86,26 +96,35 @@ public final class TopCinema implements Source {
 
     public List<Models.Server> servers(String url) throws Exception {
         String w=url.endsWith("/watch/")?url:url.replaceAll("/$","")+"/watch/";
-        Net.Page p=Net.get(w,base+"/");base=Net.origin(p.url);
+        boolean own=w.startsWith(base());
+        Net.Page p=get(w);if(own)setBase(p.url);
+        final String b=Net.origin(p.url);
         Document d=Jsoup.parse(p.html,p.url);
         List<Models.Server> out=new ArrayList<>();
         java.util.List<Element> items=d.select(".server--item");
         String postId=items.isEmpty()?"":items.get(0).attr("data-id");
-        String ajax=base+"/wp-content/themes/movies2023/Ajaxat/Single/Server.php";
+        String ajax=b+"/wp-content/themes/movies2023/Ajaxat/Single/Server.php";
         java.util.LinkedHashSet<String> seen=new java.util.LinkedHashSet<>();
         if(!postId.isEmpty()){
+            // نطلب كل السيرفرات مع بعض بدل واحد واحد: الانتظار قبل التشغيل يصير بطول أبطأ طلب فقط
+            List<java.util.concurrent.Future<String>> jobs=new ArrayList<>();List<Element> its=new ArrayList<>();
             for(int i=0;i<items.size();i++){
-                Element it=items.get(i);String idx=it.attr("data-server");if(i==0||"0".equals(idx))continue;
-                try{
+                Element it=items.get(i);final String idx=it.attr("data-server");if(i==0||"0".equals(idx))continue;
+                its.add(it);
+                jobs.add(Net.io.submit(()->{
                     Net.Page sp=Net.postForm(ajax,p.url,"id",postId,"i",idx);
-                    Element f=Jsoup.parse(sp.html,base).selectFirst("iframe");String src=f!=null?f.absUrl("src"):"";
-                    if(src.startsWith("http")&&!blocked(src)&&seen.add(src)){String nm=it.text().trim();out.add(new Models.Server(nm.isEmpty()?host(src):nm,src,base+"/"));}
-                }catch(Exception ignored){}
+                    Element f=Jsoup.parse(sp.html,b).selectFirst("iframe");return f!=null?f.absUrl("src"):"";
+                }));
+            }
+            for(int i=0;i<jobs.size();i++){
+                String src="";try{src=jobs.get(i).get(20,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception e){jobs.get(i).cancel(true);}
+                if(src.startsWith("http")&&!blocked(src)&&seen.add(src)){String nm=its.get(i).text().trim();out.add(new Models.Server(nm.isEmpty()?host(src):nm,src,b+"/"));}
             }
         }
         Element f=d.selectFirst(".player--iframe iframe");if(f==null)f=d.selectFirst("iframe");
         String first=f!=null?f.absUrl("src"):"";
-        if(first.startsWith("http")&&!blocked(first)&&seen.add(first))out.add(new Models.Server(items.isEmpty()?host(first):items.get(0).text().trim(),first,base+"/"));
+        // سيرفر الموقع الافتراضي جاهز بدون طلب إضافي: نضعه أولًا
+        if(first.startsWith("http")&&!blocked(first)&&seen.add(first)){String nm=items.isEmpty()?"":items.get(0).text().trim();out.add(0,new Models.Server(nm.isEmpty()?host(first):nm,first,b+"/"));}
         return out;
     }
 }

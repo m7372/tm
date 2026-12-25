@@ -9,7 +9,8 @@ import org.jsoup.nodes.Element;
 
 /** لاروزا: نفس محددات laroza_api.js في مستودع y */
 public final class Laroza implements Source {
-    private volatile String base="https://w.laroza.now";
+    private static final String DEF="https://w.laroza.now";
+    private volatile String base;
     private static final String[] BLOCKED={"llvpn","ads","pop","blank","d0o0d","updown.icu"};
     public String id(){return "laroza";}
     public String name(){return "لاروزا";}
@@ -19,9 +20,12 @@ public final class Laroza implements Source {
         new String[]{"أفلام أجنبية","/category.php?cat=all_movies_13"},new String[]{"مسلسلات أجنبية","/category.php?cat=english-series10"},
         new String[]{"أفلام هندية","/category.php?cat=indian-movies9"},new String[]{"برامج","/category.php?cat=tv-programs12"});}
 
+    private String base(){if(base==null)base=Net.savedBase(id(),DEF);return base;}
     private Document fetch(String url) throws Exception {
-        Net.Page p=Net.get(url,base+"/");
-        if(!url.contains("/embed")&&!url.contains("watch"))base=Net.origin(p.url);
+        String b=base();Net.Page p;
+        try{p=Net.get(url,b+"/");}
+        catch(Exception e){if(b.equals(DEF)||!url.startsWith(b))throw e;base=DEF;url=DEF+url.substring(b.length());p=Net.get(url,DEF+"/");}
+        if(!url.contains("/embed")&&!url.contains("watch")){String o=Net.origin(p.url);if(!o.equals(base)){base=o;Net.saveBase(id(),o);}}
         return Jsoup.parse(p.html,p.url);
     }
     static String play(String u){return u.replace("/video.php?vid=","/play.php?vid=");}
@@ -37,12 +41,12 @@ public final class Laroza implements Source {
         return l;
     }
     public List<Models.Item> list(String path,int page) throws Exception {
-        String u=base+path;if(page>1)u+=(u.contains("?")?"&":"?")+"page="+page;
-        if(path.startsWith("/newvideos")&&page>1)u=base+"/newvideos.php?page="+page;
+        String u=base()+path;if(page>1)u+=(u.contains("?")?"&":"?")+"page="+page;
+        if(path.startsWith("/newvideos")&&page>1)u=base()+"/newvideos.php?page="+page;
         return parseList(fetch(u));
     }
     public List<Models.Item> search(String q,int page) throws Exception {
-        return parseList(fetch(base+"/search.php?keywords="+Net.enc(q)+(page>1?"&page="+page:"")));
+        return parseList(fetch(base()+"/search.php?keywords="+Net.enc(q)+(page>1?"&page="+page:"")));
     }
 
     public Models.Details details(String url) throws Exception {
@@ -75,9 +79,9 @@ public final class Laroza implements Source {
             String src=li.absUrl("data-embed-url");if(!src.startsWith("http"))continue;boolean bad=false;for(String b:BLOCKED)if(src.contains(b))bad=true;
             if(bad||!seen.add(src))continue;
             String nm=li.text().trim();String h="";try{h=new java.net.URI(src).getHost().replaceFirst("^www\\.","");}catch(Exception ignored){}
-            out.add(new Models.Server((nm.isEmpty()?"سيرفر":nm)+(h.isEmpty()?"":" · "+h.split("\\.")[0]),src,base+"/"));
+            out.add(new Models.Server((nm.isEmpty()?"سيرفر":nm)+(h.isEmpty()?"":" · "+h.split("\\.")[0]),src,base()+"/"));
         }
-        if(out.isEmpty()){Element f=d.selectFirst("iframe");if(f!=null&&f.absUrl("src").startsWith("http"))out.add(new Models.Server("سيرفر 1",f.absUrl("src"),base+"/"));}
+        if(out.isEmpty()){Element f=d.selectFirst("iframe");if(f!=null&&f.absUrl("src").startsWith("http"))out.add(new Models.Server("سيرفر 1",f.absUrl("src"),base()+"/"));}
         return out;
     }
 }

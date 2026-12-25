@@ -26,6 +26,9 @@ public final class Ui {
         GradientDrawable f=round(c,fill,GOLD,radius);f.setStroke(dp(c,2.5f),GOLD);
         s.addState(new int[]{android.R.attr.state_focused},f);
         s.addState(new int[]{android.R.attr.state_pressed},round(c,CARD2,GOLD,radius));
+        // الماوس: إطار ذهبي خفيف عند مرور المؤشر
+        GradientDrawable hv=round(c,fill,GOLD,radius);hv.setStroke(dp(c,1.5f),Color.argb(170,232,184,74));
+        s.addState(new int[]{android.R.attr.state_hovered},hv);
         s.addState(new int[]{},round(c,fill,stroke,radius));
         return s;
     }

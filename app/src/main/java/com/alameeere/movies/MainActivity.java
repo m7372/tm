@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
@@ -27,6 +28,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -39,7 +41,7 @@ public class MainActivity extends Activity {
     private final List<Models.Item> shown=new ArrayList<>();
     private int gen=0;private boolean loading,end;
     private TextView segTop,segLaroza,status;private LinearLayout chips;private EditText search;
-    private RecyclerView grid;private Adapter adapter;private ProgressBar spinner;
+    private RecyclerView grid;private GridLayoutManager gl;private Adapter adapter;private ProgressBar spinner;
     private final Runnable doSearch=this::reload;
     private Updater updater;
 
@@ -116,12 +118,22 @@ public class MainActivity extends Activity {
         // ===== الشبكة =====
         FrameLayout body=new FrameLayout(this);
         grid=new RecyclerView(this);grid.setClipToPadding(false);grid.setPadding(dp(10),dp(4),dp(10),dp(24));
-        int w=getResources().getDisplayMetrics().widthPixels;final int span=Math.max(2,Math.min(8,w/dp(165)));
-        GridLayoutManager gl=new GridLayoutManager(this,span);grid.setLayoutManager(gl);
+        gl=new GridLayoutManager(this,spanCount()){
+            // بالريموت: عند آخر صف لا يهرب التركيز للأعلى، بل نبقى ونحمّل الصفحة التالية
+            @Override public View onInterceptFocusSearch(@NonNull View focused,int direction){
+                if(direction==View.FOCUS_DOWN){
+                    View item=findContainingItemView(focused);
+                    // آخر صف = لا توجد بطاقة تحت هذه البطاقة
+                    if(item!=null&&!end&&getPosition(item)+getSpanCount()>=getItemCount()){loadMore();return focused;}
+                }
+                return super.onInterceptFocusSearch(focused,direction);
+            }
+        };
+        grid.setLayoutManager(gl);
         adapter=new Adapter();grid.setAdapter(adapter);grid.setItemViewCacheSize(30);
         grid.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrolled(@NonNull RecyclerView r,int dx,int dy){
-                if(gl.findLastVisibleItemPosition()>=shown.size()-span*3)loadMore();
+                if(gl.findLastVisibleItemPosition()>=shown.size()-gl.getSpanCount()*3)loadMore();
             }
         });
         body.addView(grid,new FrameLayout.LayoutParams(-1,-1));
@@ -134,6 +146,10 @@ public class MainActivity extends Activity {
         setContentView(root);
         paintSource();
     }
+
+    private int spanCount(){int w=getResources().getDisplayMetrics().widthPixels;return Math.max(2,Math.min(8,w/dp(165)));}
+    /** تدوير الجوال: نعيد حساب عدد الأعمدة */
+    @Override public void onConfigurationChanged(@NonNull Configuration c){super.onConfigurationChanged(c);if(gl!=null)gl.setSpanCount(spanCount());}
 
     private TextView segment(String s){TextView t=Ui.text(this,s,16,Color.WHITE,true);t.setGravity(Gravity.CENTER);t.setFocusable(true);t.setClickable(true);return t;}
     private void paintSource(){
@@ -177,6 +193,7 @@ public class MainActivity extends Activity {
                 int before=rawCount();
                 pages.set(page-1,data);
                 rebuild();
+                if(page==1&&!shown.isEmpty())focusFirst();
                 if(data.isEmpty()||(page>1&&rawCount()==before))end=true;
                 // البحث جمع الحلقات في بطاقات قليلة: نجلب الصفحة التالية تلقائيًا لنملأ الشاشة
                 if(!query.isEmpty()&&!end&&shown.size()<12&&page<5)App.ui.post(MainActivity.this::loadMore);
@@ -191,6 +208,14 @@ public class MainActivity extends Activity {
         List<String[]> cats=source.categories();
         String cu=cats.get(cat>=0&&cat<cats.size()?cat:0)[1];
         if(!query.isEmpty())Repo.search(source,query,page,cb);else Repo.list(source,cu,page,cb);
+    }
+    /** بالريموت: أول ما تفتح القائمة يكون التركيز على أول بطاقة (لو ما فيه تركيز أصلًا) */
+    private void focusFirst(){
+        grid.post(()->{
+            View f=getCurrentFocus();
+            if(f!=null&&f!=status)return;
+            if(gl.findViewByPosition(0)!=null)gl.findViewByPosition(0).requestFocus();
+        });
     }
     private int shownCount(){return shown.size();}
     private int rawCount(){HashSet<String> u=new HashSet<>();for(List<Models.Item> p:pages)for(Models.Item i:p)u.add(i.url);return u.size();}
@@ -268,7 +293,7 @@ public class MainActivity extends Activity {
             c.title.setText(it.title);
             String b=!it.meta.isEmpty()?it.meta:it.badge;c.badge.setText(b);c.badge.setVisibility(b.isEmpty()?View.GONE:View.VISIBLE);
             c.setFav(Store.isFav(it.url));
-            Glide.with(MainActivity.this).load(it.image).diskCacheStrategy(DiskCacheStrategy.ALL).placeholder(Ui.round(MainActivity.this,Ui.CARD2,0,14)).centerCrop().into(c.image);
+            Glide.with(MainActivity.this).load(it.image).diskCacheStrategy(DiskCacheStrategy.ALL).format(DecodeFormat.PREFER_RGB_565).placeholder(Ui.round(MainActivity.this,Ui.CARD2,0,14)).centerCrop().into(c.image);
             c.setOnClickListener(v->open(it));
             c.star.setOnClickListener(v->{boolean f=Store.toggleFav(it);c.setFav(f);Toast.makeText(MainActivity.this,f?"أُضيف إلى المفضلة":"أُزيل من المفضلة",Toast.LENGTH_SHORT).show();});
             c.setOnLongClickListener(v->{c.star.performClick();return true;});

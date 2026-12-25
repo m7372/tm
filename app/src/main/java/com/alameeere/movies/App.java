@@ -66,13 +66,30 @@ public class App extends Application {
         }catch(Exception ignored){}
     }
 
-    /** ذاكرة الفيديو: تحفظ ما شاهدته (حتى 700MB) لمدة 48 ساعة، فالرجوع للخلف والإعادة فوريان */
+    /** ذاكرة الفيديو: تحفظ ما شاهدته لمدة 48 ساعة، فالرجوع للخلف والإعادة فوريان.
+     *  حجمها حسب المساحة الفارغة: خُمسها، بين 64MB و700MB، حتى لا تمتلئ ذاكرة الرسيفرات الصغيرة */
     public static synchronized SimpleCache videoCache(){
         if(videoCache==null){
-            File dir=new File(self.getCacheDir(),"video");
-            videoCache=new SimpleCache(dir,new LeastRecentlyUsedCacheEvictor(700L*1024*1024),new StandaloneDatabaseProvider(self));
+            File dir=new File(self.getCacheDir(),"video");dir.mkdirs();
+            long free=0;try{free=self.getCacheDir().getUsableSpace();}catch(Exception ignored){}
+            long max=Math.max(64L<<20,Math.min(700L<<20,free/5));
+            videoCache=new SimpleCache(dir,new LeastRecentlyUsedCacheEvictor(max),new StandaloneDatabaseProvider(self));
         }
         return videoCache;
+    }
+    /** جهاز ضعيف: ذاكرة 1.5GB أو أقل، أو مصنّف من النظام كجهاز منخفض الذاكرة */
+    private static Boolean weak;
+    public static boolean weakDevice(){
+        if(weak==null){
+            boolean w=false;
+            try{
+                android.app.ActivityManager am=(android.app.ActivityManager)self.getSystemService(ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi=new android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(mi);
+                w=am.isLowRamDevice()||mi.totalMem<=1536L*1024*1024||am.getMemoryClass()<=128;
+            }catch(Exception ignored){}
+            weak=w;
+        }
+        return weak;
     }
     static void pruneVideoCache(){
         try{

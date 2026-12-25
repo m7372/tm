@@ -70,6 +70,13 @@ public final class Updater {
                 .setNegativeButton("إلغاء",(d,w)->pendingUrl=null).show();
             return;
         }
+        if(Build.VERSION.SDK_INT<26&&!unknownSourcesOn()){
+            pendingUrl=url;pendingSize=size;
+            new AlertDialog.Builder(a).setTitle("إذن تثبيت التحديثات").setMessage("فعّل «مصادر غير معروفة» من إعدادات الأمان، ثم ارجع وسيكمل التحديث تلقائيًا.")
+                .setPositiveButton("فتح الإعداد",(d,w)->{try{a.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));}catch(Exception e){toast("افتح الإعدادات ← الأمان ← مصادر غير معروفة");}})
+                .setNegativeButton("إلغاء",(d,w)->pendingUrl=null).show();
+            return;
+        }
         ProgressBar pb=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);pb.setMax(100);
         int p=Ui.dp(a,24);pb.setPadding(p,p,p,p/2);
         TextView tv=new TextView(a);tv.setPadding(p,0,p,p);
@@ -98,9 +105,13 @@ public final class Updater {
         });
     }
 
+    @SuppressWarnings("deprecation")
+    private boolean unknownSourcesOn(){
+        try{return Settings.Secure.getInt(a.getContentResolver(),Settings.Secure.INSTALL_NON_MARKET_APPS,0)==1;}catch(Exception e){return true;}
+    }
     /** يُستدعى عند الرجوع من إعداد السماح بالتثبيت */
     void onResume(){
-        if(pendingUrl!=null&&(Build.VERSION.SDK_INT<26||a.getPackageManager().canRequestPackageInstalls())){String u=pendingUrl;pendingUrl=null;download(u,pendingSize);}
+        if(pendingUrl!=null&&(Build.VERSION.SDK_INT<26?unknownSourcesOn():a.getPackageManager().canRequestPackageInstalls())){String u=pendingUrl;pendingUrl=null;download(u,pendingSize);}
     }
 
     @SuppressWarnings("deprecation")

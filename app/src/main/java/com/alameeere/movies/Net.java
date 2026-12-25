@@ -13,6 +13,13 @@ public final class Net {
     public static volatile OkHttpClient client=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS)
         .followRedirects(true).followSslRedirects(true).retryOnConnectionFailure(true).build();
 
+    /** طلبات متوازية داخل عملية واحدة (مثل جلب كل السيرفرات مرة وحدة) — منفصلة عن App.pool حتى لا تتعطل */
+    public static final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newFixedThreadPool(6);
+
+    /** الدومين الأخير الذي وصلنا له بعد التحويلات، محفوظ حتى لا نمر بالتحويلات كل مرة */
+    static String savedBase(String id,String def){try{return Store.prefs().getString("base_"+id,def);}catch(Exception e){return def;}}
+    static void saveBase(String id,String b){try{if(b!=null&&b.startsWith("http"))Store.prefs().edit().putString("base_"+id,b).apply();}catch(Exception ignored){}}
+
     public static final class Page { public final String url,html;public final int code; Page(String u,String h,int c){url=u;html=h;code=c;} }
 
     public static Page get(String url,String referer) throws Exception {

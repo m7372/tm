@@ -8,7 +8,7 @@
     <application
         android:name=".App"
         android:label="Alameeere Movies"
-        android:icon="@drawable/ic_launcher_full"
+        android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:banner="@drawable/banner"
         android:supportsRtl="true"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تُضبط الصورة بحيث يصل الشعار إلى حافتي منطقة العرض في الأيقونة التكيفية، بلا هوامش جانبية -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/logo"
+    android:insetLeft="8.3%"
+    android:insetTop="4.2%"
+    android:insetRight="8.3%"
+    android:insetBottom="12.4%" />

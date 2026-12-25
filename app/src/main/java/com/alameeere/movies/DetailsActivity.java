@@ -25,7 +25,7 @@ import org.json.JSONObject;
 /** صفحة العمل: الوصف، زر المشاهدة، المواسم والحلقات */
 public class DetailsActivity extends Activity {
     private Models.Item item;private Source source;private Models.Details details;
-    private TextView title,story,favBtn,epsHeader,play;private ImageView poster;
+    private TextView title,story,favBtn,epsHeader,play,backBtn;private ImageView poster;
     private LinearLayout seasonsRow,epsBox;private HorizontalScrollView seasonsScroll;private ProgressBar spinner;
     private List<Models.Episode> episodes=new ArrayList<>();private int gen=0;
 
@@ -44,7 +44,7 @@ public class DetailsActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setPadding(dp(16),dp(12),dp(16),dp(30));sv.addView(root);
 
-        TextView back=Ui.button(this,"→ رجوع");back.setOnClickListener(v->finish());
+        TextView back=Ui.button(this,"→ رجوع");back.setOnClickListener(v->finish());backBtn=back;
         LinearLayout top=new LinearLayout(this);top.addView(back);root.addView(top);
 
         LinearLayout row=new LinearLayout(this);row.setPadding(0,dp(14),0,dp(10));
@@ -85,7 +85,7 @@ public class DetailsActivity extends Activity {
             public void ok(Models.Details d,boolean c){details=d;show();}
             public void fail(Exception e){
                 spinner.setVisibility(View.GONE);
-                play.setVisibility(View.VISIBLE);
+                play.setVisibility(View.VISIBLE);play.requestFocus();
                 story.setText("تعذر جلب التفاصيل. تحقق من الإنترنت، أو اضغط مشاهدة للمحاولة مباشرة.");
             }
         });
@@ -99,6 +99,8 @@ public class DetailsActivity extends Activity {
         story.setText(details.story);
         if(item.image.isEmpty()&&!details.image.isEmpty())Glide.with(this).load(details.image).centerCrop().into(poster);
         play.setVisibility(details.playable?View.VISIBLE:View.GONE);paintPlay();
+        // بالريموت: التركيز على «مشاهدة» مباشرة
+        if(details.playable){View f=getCurrentFocus();if(f==null||f==backBtn)play.requestFocus();}
         seasonsRow.removeAllViews();
         if(!details.seasons.isEmpty()){
             seasonsScroll.setVisibility(View.VISIBLE);

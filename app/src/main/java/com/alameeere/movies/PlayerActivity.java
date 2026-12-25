@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.DisplayCutout;
 import android.view.GestureDetector;
+import android.view.InputDevice;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -36,10 +37,12 @@ import androidx.media3.common.Player;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -54,7 +57,7 @@ import java.util.List;
 public class PlayerActivity extends Activity {
     private static final long STEP=10_000;
     private ExoPlayer player;private PlayerView view;
-    private TextView titleV,status,serverBtn,qualityBtn,fitBtn,nextBtn,seekHint,errorText;private LinearLayout topBar,errorBox;private ProgressBar spinner;
+    private TextView titleV,status,serverBtn,qualityBtn,fitBtn,nextBtn,seekHint,errorText,retryBtn,liveQ;private String lastQ="";private boolean swallowOk;private LinearLayout topBar,errorBox;private ProgressBar spinner;
     private android.widget.ImageView watermark;
     private Source source;private String url,title;private List<Models.Episode> eps=new ArrayList<>();private int idx=-1;
     private List<Models.Server> servers=new ArrayList<>();private int current=-1;private final HashSet<Integer> failed=new HashSet<>();
@@ -100,6 +103,12 @@ public class PlayerActivity extends Activity {
         nextBtn=barBtn("التالية ⏭");nextBtn.setOnClickListener(v->next());
         root.addView(topBar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
 
+        // الجودة الفعلية التي تُعرض الآن (من دقة الفيديو المفكوك نفسه)
+        liveQ=Ui.text(this,"",13,Color.WHITE,true);liveQ.setPadding(dp(10),dp(5),dp(10),dp(5));
+        liveQ.setBackground(Ui.round(this,Color.argb(170,0,0,0),Color.argb(140,232,184,74),10));liveQ.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ql=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.LEFT);ql.setMargins(dp(18),0,0,dp(78));
+        root.addView(liveQ,ql);
+
         watermark=new android.widget.ImageView(this);watermark.setImageResource(R.drawable.watermark);
         watermark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);watermark.setAlpha(0.35f);
         FrameLayout.LayoutParams wl=new FrameLayout.LayoutParams(dp(120),dp(104),Gravity.BOTTOM|Gravity.RIGHT);
@@ -118,6 +127,7 @@ public class PlayerActivity extends Activity {
             safeLeft=left;safeTop=top;safeRight=right;safeBottom=bottom;
             topBar.setPadding(dp(14)+left,dp(10)+top,dp(14)+right,dp(10));
             wl.setMargins(0,0,dp(18)+right,dp(18)+bottom);watermark.setLayoutParams(wl);
+            FrameLayout.LayoutParams qlp=(FrameLayout.LayoutParams)liveQ.getLayoutParams();qlp.setMargins(dp(18)+left,0,0,dp(78)+bottom);liveQ.setLayoutParams(qlp);
             applyPlayerInsets();
             return insets;
         });
@@ -133,15 +143,15 @@ public class PlayerActivity extends Activity {
         errorBox.setPadding(dp(24),dp(20),dp(24),dp(20));errorBox.setBackground(Ui.round(this,Color.argb(230,20,24,33),Ui.STROKE,18));
         errorText=Ui.text(this,"",15,Color.WHITE,true);errorText.setGravity(Gravity.CENTER);errorBox.addView(errorText);
         LinearLayout eb=new LinearLayout(this);eb.setPadding(0,dp(14),0,0);
-        TextView retry=Ui.goldButton(this,"إعادة المحاولة");retry.setOnClickListener(v->{errorBox.setVisibility(View.GONE);failed.clear();loadServers(true);});eb.addView(retry);
+        TextView retry=Ui.goldButton(this,"إعادة المحاولة");retry.setOnClickListener(v->{errorBox.setVisibility(View.GONE);failed.clear();loadServers(true);});eb.addView(retry);retryBtn=retry;
         TextView pick=Ui.button(this,"اختيار سيرفر");pick.setOnClickListener(v->chooseServer());LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(-2,-2);pl.setMarginStart(dp(10));eb.addView(pick,pl);
         errorBox.addView(eb);
         root.addView(errorBox,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         setContentView(root);
 
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)v->{
-            if(v==View.VISIBLE)topBar.setVisibility(View.VISIBLE);
-            else if(!topBar.hasFocus())topBar.setVisibility(View.GONE);
+            if(v==View.VISIBLE){topBar.setVisibility(View.VISIBLE);if(!lastQ.isEmpty()){App.ui.removeCallbacks(hideQ);liveQ.setVisibility(View.VISIBLE);}}
+            else{if(!topBar.hasFocus())topBar.setVisibility(View.GONE);App.ui.removeCallbacks(hideQ);liveQ.setVisibility(View.GONE);}
         });
 
         // نقرتان يمين/يسار الشاشة: تقديم/تأخير 10 ثوانٍ
@@ -217,7 +227,7 @@ public class PlayerActivity extends Activity {
     private void startEpisode(){
         watermark.animate().cancel();watermark.setAlpha(0.35f);
         titleV.setText(title);nextBtn.setVisibility(hasNext()?View.VISIBLE:View.GONE);
-        servers.clear();failed.clear();current=-1;started=false;
+        servers.clear();failed.clear();current=-1;started=false;lastQ="";liveQ.setVisibility(View.GONE);
         loadServers(false);
     }
 
@@ -279,6 +289,8 @@ public class PlayerActivity extends Activity {
     private void showError(String msg){
         errorBox.setVisibility(View.VISIBLE);
         errorText.setText(msg!=null?msg:"تعذر تشغيل هذا العمل من السيرفرات المتاحة حاليًا.");
+        // بالريموت: التركيز مباشرة على «إعادة المحاولة»
+        retryBtn.requestFocus();
     }
 
     private void play(Models.Stream st,int g){
@@ -289,8 +301,12 @@ public class PlayerActivity extends Activity {
         OkHttpDataSource.Factory http=new OkHttpDataSource.Factory(Net.client).setUserAgent(st.ua).setDefaultRequestProperties(h);
         CacheDataSource.Factory cache=new CacheDataSource.Factory().setCache(App.videoCache()).setUpstreamDataSourceFactory(http)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        DefaultLoadControl lc=new DefaultLoadControl.Builder().setBufferDurationsMs(30_000,120_000,1_500,3_000).build();
-        player=new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(cache)).setLoadControl(lc)
+        // الرسيفرات الضعيفة: تخزين مسبق أقل حتى لا تمتلئ الذاكرة
+        boolean weak=App.weakDevice();
+        DefaultLoadControl lc=new DefaultLoadControl.Builder().setBufferDurationsMs(weak?15_000:30_000,weak?50_000:120_000,1_500,3_000).build();
+        // إذا فشل مفكّك ترميز الجهاز (مثل H265 على الرسيفرات) نجرب مفكّكًا آخر قبل اعتبار السيرفر معطّلًا
+        DefaultRenderersFactory rf=new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        player=new ExoPlayer.Builder(this,rf).setMediaSourceFactory(new DefaultMediaSourceFactory(cache)).setLoadControl(lc)
             .setSeekBackIncrementMs(STEP).setSeekForwardIncrementMs(STEP).build();
         view.setPlayer(player);
         // الأولوية دائمًا للجودة الأقل، إلا إذا اختار المستخدم غيرها يدويًا
@@ -312,6 +328,8 @@ public class PlayerActivity extends Activity {
                 if(s==Player.STATE_ENDED){Store.clearPosition(url);if(hasNext())next();}
             }
             @Override public void onTracksChanged(@NonNull Tracks t){updateQualityLabel();}
+            // تتغير الدقة أثناء التشغيل التلقائي: نحدّث الجودة الفعلية فورًا
+            @Override public void onVideoSizeChanged(@NonNull VideoSize vs){if(p==player)updateQualityLabel();}
             @Override public void onIsPlayingChanged(boolean playing){
                 if(playing&&p==player)watermark.animate().alpha(0f).setStartDelay(800).setDuration(900).start();
             }
@@ -324,13 +342,30 @@ public class PlayerActivity extends Activity {
         player.prepare();player.play();
     }
 
+    /** تسمية الجودة من الدقة الفعلية؛ الأفلام العريضة (1920×800) تُحسب 1080p حسب عرضها */
+    static String tier(int w,int h){
+        int s=Math.max(Math.min(w,h),Math.max(w,h)*9/16);
+        if(s>=2000)return "4K";if(s>=1300)return "1440p";if(s>=1000)return "1080p FHD";if(s>=680)return "720p HD";
+        if(s>=460)return "480p";if(s>=340)return "360p";return s>0?s+"p":"";
+    }
     private void updateQualityLabel(){
-        if(player==null)return;Format f=player.getVideoFormat();
+        if(player==null)return;Format f=player.getVideoFormat();VideoSize vs=player.getVideoSize();
+        int w=vs.width>0?vs.width:(f!=null?f.width:0),h=vs.height>0?vs.height:(f!=null?f.height:0);
         int count=videoTracks().size();
-        String q=f!=null&&f.height>0?f.height+"p":"الجودة";
+        String t=tier(w,h);String q=t.isEmpty()?"الجودة":t.split(" ")[0];
         boolean auto=true;for(TrackGroup k:player.getTrackSelectionParameters().overrides.keySet())if(k.type==C.TRACK_TYPE_VIDEO)auto=false;
         qualityBtn.setText((count>1&&auto?(qMode()==0?"الأقل · ":"تلقائي · "):"")+q);
+        if(t.isEmpty())return;
+        int br=f!=null?(f.bitrate>0?f.bitrate:f.peakBitrate>0?f.peakBitrate:f.averageBitrate):0;
+        String label="▣ "+t+"  ·  "+w+"×"+h+(br>0?"  ·  "+String.format(java.util.Locale.US,"%.1f Mbps",br/1e6):"");
+        if(!label.equals(lastQ)){
+            boolean changed=!lastQ.isEmpty();lastQ=label;liveQ.setText(label);
+            // تظهر مع أزرار التحكم، وتظهر ثلاث ثوانٍ عند أول تشغيل أو عند تغيّر الجودة
+            liveQ.setVisibility(View.VISIBLE);App.ui.removeCallbacks(hideQ);
+            if(!view.isControllerFullyVisible())App.ui.postDelayed(hideQ,changed?2500:3500);
+        }
     }
+    private final Runnable hideQ=()->{if(view!=null&&!view.isControllerFullyVisible())liveQ.setVisibility(View.GONE);};
 
     private List<int[]> videoTracks(){
         List<int[]> l=new ArrayList<>();if(player==null)return l;
@@ -420,7 +455,19 @@ public class PlayerActivity extends Activity {
         if(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_SETTINGS||k==KeyEvent.KEYCODE_INFO||k==KeyEvent.KEYCODE_PROG_RED){
             if(e.getAction()==KeyEvent.ACTION_UP)showOptions();return true;
         }
-        if((k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER)&&e.getAction()==KeyEvent.ACTION_DOWN&&e.isLongPress()&&!inBar(getCurrentFocus())){showOptions();return true;}
+        boolean ok=k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if(ok&&swallowOk){
+            // بقية الضغطة المطوّلة: لا توقف الفيديو ولا تشغّله. ضغطة جديدة تعمل طبيعيًا
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)swallowOk=false;
+            else{if(e.getAction()==KeyEvent.ACTION_UP)swallowOk=false;return true;}
+        }
+        if(ok&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()>0&&!inBar(getCurrentFocus())){
+            if(e.isLongPress()||e.getRepeatCount()==1){
+                View f=getCurrentFocus();if(f!=null){f.setPressed(false);f.cancelLongPress();}
+                swallowOk=true;showOptions();
+            }
+            return true;
+        }
         if(e.getAction()==KeyEvent.ACTION_DOWN){
             View f=getCurrentFocus();
             // داخل الشريط العلوي: سهم لتحت يرجع لأزرار التشغيل
@@ -447,6 +494,14 @@ public class PlayerActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    /** الماوس (ومنها الماوس الهوائي في الرسيفرات): تحريك المؤشر يُظهر أزرار التحكم */
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent ev){
+        if(ev.isFromSource(InputDevice.SOURCE_CLASS_POINTER)&&ev.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE&&view!=null&&player!=null&&!view.isControllerFullyVisible()){
+            topBar.setVisibility(View.VISIBLE);view.showController();
+        }
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
     private final Runnable saver=new Runnable(){public void run(){savePos();App.ui.postDelayed(this,5000);}};
     private void savePos(){
         if(player==null||!started)return;long p=player.getCurrentPosition(),d=player.getDuration();
@@ -459,5 +514,5 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onResume(){super.onResume();App.ui.post(saver);if(player!=null)player.play();}
     @Override protected void onPause(){super.onPause();App.ui.removeCallbacks(saver);savePos();if(player!=null)player.pause();}
-    @Override protected void onDestroy(){super.onDestroy();sniffer.cancel();gen++;releasePlayer(false);}
+    @Override protected void onDestroy(){super.onDestroy();App.ui.removeCallbacks(hideQ);App.ui.removeCallbacks(hideHint);sniffer.cancel();gen++;releasePlayer(false);}
 }

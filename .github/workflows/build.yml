@@ -37,6 +37,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${VCODE}" "alameeere-movies-1.0.${GITHUB_RUN_NUMBER}.apk" \
-            --title "1.0.${GITHUB_RUN_NUMBER}" \
-            --notes "Alameeere Movies 1.0.${GITHUB_RUN_NUMBER} — Android 6+" --latest
+          APK="alameeere-movies-1.0.${GITHUB_RUN_NUMBER}.apk"
+          # إعادة تشغيل نفس البناء: الإصدار موجود، فنستبدل ملف الـ APK بدل ما يفشل
+          if gh release view "v${VCODE}" >/dev/null 2>&1; then
+            gh release upload "v${VCODE}" "$APK" --clobber
+          else
+            gh release create "v${VCODE}" "$APK" \
+              --title "1.0.${GITHUB_RUN_NUMBER}" \
+              --notes "Alameeere Movies 1.0.${GITHUB_RUN_NUMBER} — Android 6+" --latest
+          fi

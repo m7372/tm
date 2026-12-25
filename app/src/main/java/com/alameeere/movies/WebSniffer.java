@@ -21,13 +21,18 @@ import java.util.Map;
 public final class WebSniffer {
     public interface Cb{void found(Models.Stream s);void failed();}
     private static final String[] ADS={"doubleclick","googlesyndication","adservice","popads","popcash","propeller","adsterra","onclick","exoclick","juicyads","hilltop","adcash","trafficjunky","clickadu","a-ads","mgid","taboola","outbrain","histats","pushame","notix","monetag"};
-    private final Activity act;private WebView web;private boolean done;private Cb cb;
+    private final Activity act;private WebView web;private boolean done;private Cb cb;private int hops;
+    /** آخر جزأين من اسم الموقع: player.example.com ← example.com */
+    static String site(String u){
+        try{String h=android.net.Uri.parse(u).getHost();if(h==null)return "";String[] p=h.toLowerCase().split("\\.");
+            return p.length>=2?p[p.length-2]+"."+p[p.length-1]:h;}catch(Exception e){return "";}
+    }
 
     public WebSniffer(Activity a){act=a;}
 
     @SuppressLint("SetJavaScriptEnabled")
     public void start(Models.Server s,Cb callback){
-        stop();done=false;cb=callback;
+        stop();done=false;cb=callback;hops=0;
         web=new WebView(act);
         WebSettings ws=web.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);ws.setSupportMultipleWindows(false);ws.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -47,8 +52,21 @@ public final class WebSniffer {
                 return null;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                // لا ننتقل لصفحات إعلانية: نبقى في صفحة السيرفر
-                return true;
+                // نسمح بتحويلات السيرفر نفسه (إعادة توجيه أو نفس الموقع)، ونمنع الإعلانات وأي صفحة غريبة
+                boolean redirect=android.os.Build.VERSION.SDK_INT>=24&&r.isRedirect();
+                return !allow(r.getUrl().toString(),r.isForMainFrame()&&redirect);
+            }
+            @SuppressWarnings("deprecation")
+            @Override public boolean shouldOverrideUrlLoading(WebView v,String url){
+                // أندرويد 6: هذه الدالة هي التي تُستدعى
+                return !allow(url,false);
+            }
+            private boolean allow(String u,boolean serverRedirect){
+                String low=u.toLowerCase();
+                if(!low.startsWith("http"))return false;
+                for(String a:ADS)if(low.contains(a))return false;
+                if(++hops>6)return false;
+                return serverRedirect||site(u).equals(site(s.url));
             }
             @Override public void onPageFinished(WebView v,String url){
                 // نضغط زر التشغيل تلقائيًا لبدء طلب الفيديو
@@ -65,7 +83,8 @@ public final class WebSniffer {
         web.setAlpha(0f);
         HashMap<String,String> h=new HashMap<>();if(!s.referer.isEmpty())h.put("Referer",s.referer);
         web.loadUrl(s.url,h);
-        App.ui.postDelayed(timeout,20000);
+        // 12 ثانية تكفي؛ أكثر من ذلك يعني أن السيرفر لن يعمل، فننتقل للتالي بسرعة
+        App.ui.postDelayed(timeout,12000);
     }
     private final Runnable timeout=()->{if(!done){done=true;Cb c=cb;stop();if(c!=null)c.failed();}};
     private void finish(Models.Stream s){if(done)return;done=true;Cb c=cb;stop();if(c!=null)c.found(s);}
